@@ -1,48 +1,48 @@
-{ config, pkgs, ... }:
+{ config, lib, pkgs, modulesPath, ... }:
 
 {
-  systemd.services.prepare-emplacement-commun = {
-    description = "Gestion du stockage centralisé (Initialisation Légère)";
-    wantedBy = [ "multi-user.target" ];
-    
-    path = [ 
-      pkgs.coreutils     # pour mkdir, cat, chmod
-      pkgs.util-linux    # pour mount, mountpoint
-    ];
+  # Importe les pilotes de base nécessaires au scan du matériel
+  imports = [ (modulesPath + "/installer/scan/not-detected.nix") ];
 
-    script = ''
-      # 1. On crée uniquement la racine locale si aucun disque n'est là
-      mkdir -p /var/lib/mon-lab
+  boot.initrd.availableKernelModules = [ "xhci_pci" "ahci" "nvme" "usbhid" "usb_storage" "sd_mod" ];
+  boot.initrd.kernelModules = [ ];
+  boot.kernelModules = [ "kvm-intel" ]; # À remplacer par "kvm-amd" si tu as un processeur AMD
+  boot.extraModulePackages = [ ];
 
-      # 2. Vérification et montage du disque externe sélectionné
-      if [ -f /var/lib/mon-lab-config/active_disk_uuid ]; then
-        TARGET_UUID=$(cat /var/lib/mon-lab-config/active_disk_uuid)
-        DISK_PATH="/dev/disk/by-uuid/$TARGET_UUID"
+  # =========================================================================
+  # MAPPAGE DES PARTITIONS (À adapter UNE SEULE FOIS avec tes vrais UUID)
+  # =========================================================================
 
-        if [ -b "$DISK_PATH" ]; then
-          echo "Le disque configuré ($TARGET_UUID) est présent."
-          if ! mountpoint -q /var/lib/mon-lab; then
-            mount "$DISK_PATH" /var/lib/mon-lab
-            echo "Disque monté avec succès."
-          fi
-        else
-          echo "⚠️ Disque absent ! Repli sur le stockage local de secours."
-        fi
-      fi
-
-      # 3. Création simple des dossiers de base (SANS écraser ni modifier le contenu existant)
-      mkdir -p /var/lib/mon-lab/nextcloud
-      mkdir -p /var/lib/mon-lab/home-assistant
-      mkdir -p /var/lib/mon-lab/onlyoffice/data
-      mkdir -p /var/lib/mon-lab/onlyoffice/logs
-
-      # On donne juste les droits d'accès à la racine, PAS aux sous-fichiers des applications
-      chmod 755 /var/lib/mon-lab
-    '';
-
-    serviceConfig = {
-      Type = "oneshot";
-      RemainAfterExit = true;
-    };
+  # 1. La partition EFI (Partagée ou dédiée à NixOS)
+  fileSystems."/boot" = {
+    # Remplacer par l'UUID de ta partition de BOOT (ex: "1234-ABCD")
+    device = "/dev/disk/by-uuid/CHANGEME_UUID_BOOT";
+    fsType = "vfat";
+    options = [ "fmask=0077" "dmask=0077" ];
   };
+
+  # 2. La partition Système Racine de NixOS
+  fileSystems."/" = {
+    # Remplacer par l'UUID de ta partition Linux NixOS
+    device = "/dev/disk/by-uuid/CHANGEME_UUID_ROOT";
+    fsType = "ext4";
+  };
+
+  # 3. Partition de Swap (Optionnelle, recommandée si tu as un dual-boot)
+  swapDevices = [
+    # { device = "/dev/disk/by-uuid/CHANGEME_UUID_SWAP"; }
+  ];
+
+  # =========================================================================
+  # OPTIONNEL : Accéder à tes partitions Windows ou Data Linux depuis NixOS
+  # =========================================================================
+  # Si tu veux voir ton disque Windows (NTFS) directement dans ton explorateur :
+  # fileSystems."/mnt/windows" = {
+  #   device = "/dev/disk/by-uuid/CHANGEME_UUID_WINDOWS_NTFS";
+  #   fsType = "ntfs3";
+  #   options = [ "rw" "uid=1000" ];
+  # };
+
+  nixpkgs.hostPlatform = lib.mkDefault "x86_64-linux";
+  hardware.cpu.intel.updateMicrocode = lib.mkDefault config.hardware.enableRedistributableFirmware;
 }

@@ -5,37 +5,67 @@
 { config, pkgs, ... }:
 
 {
-  imports =
-    [ # Include the results of the hardware scan.
-      ./hardware-configuration.nix
-      ./apps/disque.nix
-      ./apps/gestion-energie.nix
-      ./apps/git.nix
-      ./apps/wireguard.nix
-      ./apps/home-assistant.nix
-      ./apps/ollama.nix
-      ./apps/openwebui.nix
-      ./apps/paperwork.nix
-      ./apps/paperless.nix
-      ./apps/vscode-server.nix
-      ./apps/postgresql.nix
-      ./apps/redis.nix
-      ./apps/only_office.nix
-#      ./apps/mariadb.nix
-      ./apps/nextcloud2.nix
-    ];
+  imports = [ 
+    # Include the results of the hardware scan.
+    ./hardware-configuration.nix
+#    ./apps/disque.nix
+    ./apps/gestion-energie.nix
+    ./apps/git.nix
+    ./apps/wireguard.nix
+    ./apps/home-assistant.nix
+    ./apps/ollama.nix
+    ./apps/openwebui.nix
+    ./apps/paperwork.nix
+    ./apps/paperless.nix
+    ./apps/vscode-server.nix
+    ./apps/postgresql.nix
+    ./apps/redis.nix
+    ./apps/only_office.nix
+    # ./apps/mariadb.nix # Supprimé définitivement pour éviter le conflit MySQL
+    ./apps/nextcloud2.nix
+  ];
 
-  # Bootloader.
-  boot.loader.grub.enable = true;
-  boot.loader.grub.device = "/dev/sda";
-  boot.loader.grub.useOSProber = true;
-  boot.loader.grub.forceInstall = true;
+  # =========================================================================
+  # CONFIGURATION DU BOOTLOADER (Version UEFI systemd-boot Multi-boot)
+  # =========================================================================
+  boot.loader = {
+    # 1. Active systemd-boot (idéal pour le multi-boot UEFI moderne)
+    systemd-boot = {
+      enable = true;
+      # Active l'éditeur de paramètres au démarrage (permet de réparer le système au boot)
+      editor = true; 
+      # Limite le nombre de générations NixOS affichées pour ne pas saturer l'écran
+      configurationLimit = 10;
+    };
+
+    # 2. Permet de modifier l'ordre ou de voir les autres partitions UEFI au boot
+    efi = {
+      canTouchEfiVariables = true;
+      efiSysMountPoint = "/boot"; # Assure-toi que cela pointe vers ta partition EFI partagée
+    };
+  };
+  # =========================================================================
+  # INITIALISATION DES SECRETS AU DEMARRAGE DU SYSTEME
+  # =========================================================================
+  systemd.services.init-secrets = {
+    description = "Vérification et génération des secrets des applications";
+    wantedBy = [ "multi-user.target" ];
+    # S'assure que le script s'exécute AVANT Docker et PHP-FPM
+    before = [ "docker.service" "phpfpm-nextcloud.service" ];
+    
+    path = [ pkgs.openssl pkgs.coreutils pkgs.bash ];
+    
+    serviceConfig = {
+      Type = "oneshot";
+      ExecStart = "/etc/nixos/scripts/install-secret.sh";
+      RemainAfterExit = true;
+    };
+  };
+  # =========================================================================
+  # CONFIGURATION RÉSEAU ET SYSTÈME
+  # =========================================================================
   networking.hostName = "nixos"; # Define your hostname.
   # networking.wireless.enable = true;  # Enables wireless support via wpa_supplicant.
-
-  # Configure network proxy if necessary
-  # networking.proxy.default = "http://user:password@proxy:port/";
-  # networking.proxy.noProxy = "127.0.0.1,localhost,internal.domain";
 
   # Enable networking
   networking.networkmanager.enable = true;
@@ -58,6 +88,9 @@
     LC_TIME = "fr_FR.UTF-8";
   };
 
+  # =========================================================================
+  # INTERFACE GRAPHIQUE ET MATÉRIEL
+  # =========================================================================
   # Enable the X11 windowing system.
   services.xserver.enable = true;
 
@@ -73,6 +106,7 @@
 
   # Configure console keymap
   console.keyMap = "fr";
+  
   # Activer le support des scanners (SANE)
   hardware.sane.enable = true;
 
@@ -87,24 +121,17 @@
     alsa.enable = true;
     alsa.support32Bit = true;
     pulse.enable = true;
-    # If you want to use JACK applications, uncomment this
-    #jack.enable = true;
-
-    # use the example session manager (no others are packaged yet so this is enabled by default,
-    # no need to redefine it in your config for now)
-    #media-session.enable = true;
   };
 
-  # Enable touchpad support (enabled default in most desktopManager).
-  # services.xserver.libinput.enable = true;
-
-  # Define a user account. Don't forget to set a password with ‘passwd’.
+  # =========================================================================
+  # COMPTES UTILISATEURS ET PACKAGES GLOBAL
+  # =========================================================================
   users.users."alain" = {
     isNormalUser = true;
     description = "alain";
     extraGroups = [ "networkmanager" "wheel" ];
     packages = with pkgs; [
-    #  thunderbird
+      # thunderbird
     ];
   };
 
@@ -113,40 +140,22 @@
 
   # Allow unfree packages
   nixpkgs.config.allowUnfree = true;
+  # =========================================================================
+  # ALIAS DE COMMANDES PERSONNALISÉS (AVEC REBUILDS ET GIT AUTOMATIQUE)
+  # =========================================================================
+  environment.shellAliases = {
+    # Synchronise, compile, et pousse ta config proprement
+    nix-switch = "cd /etc/nixos && git pull && git add -A && sudo nixos-rebuild switch --flake .#nixos && git commit -m 'Mise à jour infra du $(date +%d-%m-%Y)' && git push";
+  };
 
-  # List packages installed in system profile. To search, run:
-  # $ nix search wget
   environment.systemPackages = with pkgs; [
-  #  vim # Do not forget to add an editor to edit configuration.nix! The Nano editor is also installed by default.
-  #  wget
+    # vim
+    # wget
   ];
 
-  # Some programs need SUID wrappers, can be configured further or are
-  # started in user sessions.
-  # programs.mtr.enable = true;
-  # programs.gnupg.agent = {
-  #   enable = true;
-  #   enableSSHSupport = true;
-  # };
-
-  # List services that you want to enable:
-
-  # Enable the OpenSSH daemon.
-  # services.openssh.enable = true;
-
-  # Open ports in the firewall.
-  # networking.firewall.allowedTCPPorts = [ ... ];
-  # networking.firewall.allowedUDPPorts = [ ... ];
-  # Or disable the firewall altogether.
-  # networking.firewall.enable = false;
   # Active les fonctionnalités expérimentales nécessaires pour les Flakes
   nix.settings.experimental-features = [ "nix-command" "flakes" ];  
-  # This value determines the NixOS release from which the default
-  # settings for stateful data, like file locations and database versions
-  # on your system were taken. It‘s perfectly fine and recommended to leave
-  # this value at the release version of the first install of this system.
-  # Before changing this value read the documentation for this option
-  # (e.g. man configuration.nix or on https://nixos.org/nixos/options.html).
-  system.stateVersion = "26.05"; # Did you read the comment?
 
+  # Version de build initiale
+  system.stateVersion = "26.05"; 
 }
