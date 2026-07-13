@@ -145,7 +145,7 @@
   # =========================================================================
   environment.shellAliases = {
     # Synchronise, compile, et pousse ta config proprement
-    nix-switch = "cd /etc/nixos && git pull && git add -A && sudo nixos-rebuild switch --flake .#nixos && git commit -m 'Mise à jour infra du $(date +%d-%m-%Y)' && git push";
+    nix-switch = "cd /etc/nixos && git pull && git add -A && sudo nixos-rebuild switch --flake .#nixos && git commit -m \"Mise à jour infra du $(date +%d-%m-%Y)\" && git push";
   };
 
   environment.systemPackages = with pkgs; [
