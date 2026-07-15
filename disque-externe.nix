@@ -12,9 +12,9 @@
   };
 
   system.activationScripts.permissionsDisqueExterne = {
-    text = ''
+    text = \'\'
       mkdir -p /mnt/donnees
       chown -R alain:users /mnt/donnees
-    '';
+    \'\';
   };
 }
