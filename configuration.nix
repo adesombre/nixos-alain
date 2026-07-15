@@ -9,7 +9,7 @@
     # Include the results of the hardware scan.
     ./hardware-configuration.nix
     ./apps/generer-disque.nix
-    ./apps/gestion-energie.nix
+    ./apps/antiveille.nix
     ./apps/git.nix
     ./apps/wireguard.nix
     ./apps/home-assistant.nix
