@@ -1,34 +1,59 @@
 { config, pkgs, ... }:
 
 let
-  # On encapsule notre script Bash interactif dans un paquet Nix
   genereDisqueScript = pkgs.writeShellApplication {
-    name = "genere-disque"; # Le nom de la commande à taper dans le terminal
+    name = "genere-disque";
 
-    # On s'assure que le script a accès à ces outils essentiels, peu importe le PATH de l'utilisateur
     runtimeInputs = with pkgs; [ 
-      coreutils  # Pour mkdir, chown, head, etc.
-      util-linux # Pour lsblk
-      gnugrep    # Pour trier ou filtrer si besoin
+      coreutils  
+      util-linux 
+      gnugrep    
+      gawk
     ];
 
     text = ''
-      echo "=== 🔍 Détection de vos disques et partitions ==="
+      clear
+      echo "=================================================="
+      echo "      🛠️  NIXOS HARDWARE & DISK GENERATOR         "
+      echo "=================================================="
+      echo ""
+
+      # 1. DÉTECTION DU BOOTLOADER
+      echo "=== 🖥️ 1. Détection du mode de démarrage (Bootloader) ==="
+      if [ -d "/sys/firmware/efi" ]; then
+        echo "➜ Mode détecté : UEFI (Moderne)"
+        echo "➜ Recommandation : Utiliser systemd-boot"
+        echo ""
+        BOOT_CONFIG="boot.loader.systemd-boot.enable = true;
+  boot.loader.efi.canTouchEfiVariables = true;"
+      else
+        # Récupère le premier disque physique de la machine (ex: /dev/sda ou /dev/nvme0n1)
+        PROBABLE_DISK=$(lsblk -dpno NAME | head -n 1)
+        echo "➜ Mode détecté : BIOS / Legacy (Ancien)"
+        echo "➜ Recommandation : Utiliser GRUB installé sur le disque principal ($PROBABLE_DISK)"
+        echo ""
+        BOOT_CONFIG="boot.loader.grub.enable = true;
+  boot.loader.grub.device = \"$PROBABLE_DISK\";"
+      fi
+
+      echo "--------------------------------------------------"
+      echo ""
+
+      # 2. DÉTECTION DES DISQUES
+      echo "=== 🔍 2. Détection de vos disques et partitions ==="
       echo ""
       lsblk -o NAME,FSTYPE,SIZE,LABEL,UUID,MOUNTPOINTS
-
       echo ""
+
       echo "👉 Entrez le nom de la partition à monter (ex: sdb1, nvme1n1p1) :"
       read -r PARTITION
 
-      # Recherche sécurisée du périphérique
       DEV_PATH="/dev/$PARTITION"
       if [ ! -b "$DEV_PATH" ]; then
-        echo "❌ Erreur : Le périphérique $DEV_PATH n'existe pas ou n'est pas un disque."
+        echo "❌ Erreur : Le périphérique $DEV_PATH n'existe pas ou n'est pas un bloc valide."
         exit 1
       fi
 
-      # Récupération de l'UUID
       UUID=$(lsblk -no UUID "$DEV_PATH" | head -n 1)
 
       if [ -z "$UUID" ]; then
@@ -38,10 +63,9 @@ let
 
       echo "👉 Entrez le point de montage souhaité (par défaut : /mnt/donnees) :"
       read -r MOUNTPOINT
-      MOUNTPOINT=''${MOUNTPOINT:-/mnt/donnees} # Notez le double échappement de l'apostrophe propre à Nix
+      MOUNTPOINT=''${MOUNTPOINT:-/mnt/donnees}
 
-      # Génération sécurisée du fichier NixOS dans /etc/nixos/
-      # On utilise sudo tee pour écrire proprement avec les droits root
+      # 3. GÉNÉRATION DU MODULE DE MONTAGE DE DISQUE
       cat <<EOF | sudo tee /etc/nixos/disque-externe.nix > /dev/null
 { config, pkgs, ... }:
 
@@ -66,18 +90,25 @@ let
 EOF
 
       echo ""
-      echo "✅ Fichier /etc/nixos/disque-externe.nix généré avec succès !"
-      echo "Il cible le disque d'UUID : $UUID"
-      echo "Montage prévu sur : $MOUNTPOINT"
+      echo "=================================================="
+      echo "🎉 CONFIGURATION GÉNÉRÉE AVEC SUCCÈS !"
+      echo "=================================================="
       echo ""
-      echo "Étape suivante :"
-      echo "1. Ajoutez './disque-externe.nix' dans le bloc 'imports' de votre /etc/nixos/configuration.nix."
-      echo "2. Lancez 'sudo nixos-rebuild switch' pour activer le montage !"
+      echo "1️⃣  Pour le disque ($PARTITION) :"
+      echo "   Fichier créé : /etc/nixos/disque-externe.nix"
+      echo "   -> Ajoutez './disque-externe.nix' dans les 'imports' de votre configuration.nix"
+      echo ""
+      echo "2️⃣  Pour votre Bootloader (Détecté automatiquement) :"
+      echo "   Vérifiez que votre fichier /etc/nixos/configuration.nix contient bien ces lignes :"
+      echo ""
+      echo "$BOOT_CONFIG"
+      echo ""
+      echo "--------------------------------------------------"
+      echo "Une fois terminé, lancez : sudo nixos-rebuild switch"
     '';
   };
 in
 {
-  # On injecte le script directement dans les paquets système globaux de votre NixOS
   environment.systemPackages = [
     genereDisqueScript
   ];
